@@ -12,3 +12,9 @@
 
 - [ ] Araştırma sorularının son biçimini kesinleştireceğim.
 - [ ] Ölçüm ve puanlama protokolünü hazırlayacağım.
+
+## 24 Aralık 2026 | Haberleşme ve depolama
+
+- [x] **LOG-008** — GÜLDİA kodunda `/live` üzerinden WebSocket iletişimini doğruladım. `/microscope-image` yolunun sabit PNG sunduğunu gördüm. OFM görüntüsünü HTTP üzerinden almayı ve ses bağlantısını korumayı planladım.
+- [x] **LOG-009** — Yerel kayıt ile IoT bulut platformunun görevlerini ayırdım. İncelediğim dosyalarda SQLite’ın hangi tabloları kullandığını doğrulayamadım.
+- [ ] OFM’den canlı görüntü almayı sınayacağım. SQLite kayıtlarını kontrol edip buluta yalnızca gerekli deney ölçümlerini göndereceğim.

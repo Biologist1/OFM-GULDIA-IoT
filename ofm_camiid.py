@@ -119,6 +119,35 @@ def evaluate(api, state, answers):
                 human_review_required=True, validated_diagnosis=False)
 
 
+def simple_polygon(points):
+    """Reject non-adjacent contacts and adjacent backtracking, including the closing edge."""
+    p = [(q["x"], q["y"]) for q in points]
+    n = len(p)
+    if any(type(a) is not int for xy in p for a in xy) or n < 3 or len(set(p)) != n:
+        return False
+
+    def cross(a, b, c):
+        return (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])
+
+    def between(a, b, c):
+        return sum((c[k]-a[k])*(c[k]-b[k]) for k in (0, 1)) <= 0
+
+    for i, a in enumerate(p):
+        b, e = p[(i+1) % n], p[(i+2) % n]
+        if not cross(a, b, e) and not between(a, e, b):
+            return False
+        for j in range(i+2, n):
+            if not i and j == n-1:
+                continue
+            c, d = p[j], p[(j+1) % n]
+            u, v, w, z = cross(a,b,c), cross(a,b,d), cross(c,d,a), cross(c,d,b)
+            if (u*v < 0 and w*z < 0 or not u and between(a,b,c)
+                    or not v and between(a,b,d) or not w and between(c,d,a)
+                    or not z and between(c,d,b)):
+                return False
+    return True
+
+
 def install(app, directory, camera=False, *, api=None):
     api = api or native()
     source = "ofm" if camera else "synthetic"
@@ -183,6 +212,8 @@ def install(app, directory, camera=False, *, api=None):
                     raise ValueError()
                 if body["image"] != s["image_id"] or not 3 <= len(points) <= 150:
                     raise ValueError()
+                if not simple_polygon(points):
+                    raise HTTPException(422, "Hedef sınırında kesişme veya çakışma var.")
                 mask = api[3](points, *s["size"])
                 if not 0 < mask.mean() < 0.95:
                     raise ValueError()

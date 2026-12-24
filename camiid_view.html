@@ -1,0 +1,101 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GÜLDİA · CAMIID gözlem atölyesi</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf3f1;color:#153636;font:16px/1.5 system-ui,sans-serif}main,header div{max-width:1100px;margin:auto;padding:0 24px}header{background:#103b3a;color:white}header div,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header div{padding-block:18px}header b{font-size:21px;letter-spacing:1px}header small{color:#b5f1dc}h1{font:normal 34px/1.16 Georgia;margin:28px 0 16px}h2{font-size:21px;line-height:1.25;margin:12px 0}p{margin:10px 0 18px}.grid{display:grid;grid-template-columns:1.55fr 1fr;gap:18px}section{background:white;border-radius:18px;padding:22px;border:1px solid #d8e5df}.viewer{background:#102d2c;color:white;display:flex;flex-direction:column;justify-content:center}.viewer .row{margin-bottom:15px;color:#bef0e1;font-size:13px}canvas{width:100%;height:auto;cursor:crosshair;display:block;border-radius:8px;touch-action:manipulation}button,input{font:inherit;accent-color:#07695d}button{cursor:pointer;padding:11px 15px;border:0;border-radius:9px;color:#075647;background:#e3f1ee;font-weight:600}button:disabled{opacity:.42;cursor:default}button.primary{background:#086556;color:white;width:100%;margin-top:18px}button:focus-visible{outline:3px solid #df7615}small,footer{color:#466361}#tag{font-weight:700;color:#07695d;font-size:13px;letter-spacing:.8px}input{width:100%;margin:15px 0}#note{color:#a13b18;margin:10px 0}footer{font-size:14px;margin:18px 0}#summary{border-left:3px solid #137c72;padding:0 12px;margin:15px 0;white-space:pre-line}#bar{margin:18px 0}#bar span{padding:5px 10px;border-radius:6px;font-size:13px;background:#dce8e4}#bar .on{background:#145953;color:white}#count{font-variant-numeric:tabular-nums}#target{width:100%;padding:9px;border:1px solid #abc6be;border-radius:6px} [hidden]{display:none!important}@media(max-width:760px){.grid{grid-template-columns:1fr}main{padding:0 12px}section{padding:15px}h1{font-size:27px}}
+</style>
+<header><div><b>GÜLDİA <small> / CAMIID</small></b><small id="mode"></small></div></header>
+<main><h1>Mikroskopta hedefi bul</h1>
+<div class="row" id="bar"><span>1 · Hedef seçimi</span><span>2 · İlk kare</span><span>3 · İkinci kare</span><span>4 · Karşılaştırma</span></div>
+<div class="grid"><section class="viewer"><div class="row"><b id="frame">Görüş alanı</b><span id="size"></span></div><canvas id="img" width="600" height="400" aria-label="Görüş alanı"></canvas></section>
+<section><div id="tag">CAMIID</div><h2 id="heading">Kare hazırlanıyor</h2><p id="help"></p>
+<div id="setup" hidden><label for="target">Öğrenciye gösterilecek görev</label><input id="target" maxlength="145" autocomplete="off"><div class="row"><button id="undo">Geri al</button><small id="count"></small></div></div>
+<div id="answer" hidden><div class="row"><label for="confidence">Yanıtından ne kadar eminsin?</label><b id="percent">—</b></div><input type="range" min="0" max="100" id="confidence"><div class="row"><small>%0</small><small>%100</small></div></div>
+<div id="summary" hidden></div><div id="note" role="alert"></div>
+<button id="go" class="primary" disabled>Başla</button><button id="export" style="margin-top:10px" hidden>Kaydı indir · JSON</button>
+</section></div><footer id="foot"></footer></main>
+<script>
+const mode='__MODE__',offline=mode==='offline', $=id=>document.getElementById(id);
+const images=/*DATA*/null;
+const canvas=$('img'),ctx=canvas.getContext('2d'),pics=new Image();
+let phase=0,points=[],pair,sha,conf=null,saved,locked=false,ready=false,localOrder,localHits,polygon,task;
+$('mode').textContent=offline?'Çevrimdışı demo · Yapay desen':mode==='ofm'?'OFM · Tek kare ve bulanık kopyası':'CAMIID v20.1 · Yapay desen';
+$('foot').textContent=(offline?'Tarayıcı benzetimi. Kamera, ses, Firebase ve öğrenci kaydı kapalı. ': 'Sonuçlar bu bilgisayarda SQLite’a kaydedilir. ')+ 'İkinci görünüm aynı karenin sayısal olarak bulanıklaştırılmış sürümüdür. Gösterim sırası değişebilir. Bu çalışma tanı amaçlı değildir.';
+function draw(){
+ if(!ready)return;
+ ctx.drawImage(pics,0,0);
+ if(!points.length)return;
+ ctx.lineWidth=Math.max(2,canvas.width/230);ctx.strokeStyle='#fc5925';ctx.fillStyle='#fe551e33';ctx.beginPath();
+ points.forEach(p=>ctx.lineTo(p.x,p.y));if(phase===0){ctx.closePath();ctx.fill();ctx.stroke()}
+ for(const p of points){ctx.beginPath();ctx.arc(p.x,p.y,canvas.width/95,0,7);ctx.fillStyle='#db441a';ctx.fill();ctx.strokeStyle='white';ctx.stroke()}
+}
+function update(){
+ $('count').textContent=points.length+' nokta';
+ $('go').disabled=locked||!ready||(phase===0?(points.length<3||!$('target').value.trim()):phase<3?(!points.length||conf===null):false);
+ $('undo').disabled=locked||!points.length;
+}
+function stage(n){
+ phase=n;points=[];conf=null;$('percent').textContent='—';$('confidence').value=50;
+ [...$('bar').children].forEach((e,i)=>e.className=i===n?'on':'');
+ $('tag').textContent=['ÖĞRETMEN','ÖĞRENCİ · 1 / 2','ÖĞRENCİ · 2 / 2','D1 · D7 · D8'][n];
+ $('heading').textContent=['Hedefin çevresini çiz','İlk hedefi işaretle','Aynı hedefi tekrar bul','İki yanıtın karşılaştırması'][n];
+ $('help').textContent=n===0?'Hedefin sınırına sırayla en az üç nokta koy. Görevi başlatınca çizim gizlenecek.':n===3?'Her iki yanıttan sonra geri bildirim açıldı.':task+' Ardından güven düzeyini seç.';
+ $('frame').textContent=['Referans karesi','Görünüm 1','Görünüm 2','Son görünüm'][n];
+ $('go').textContent=['Görevi başlat','İkinci kareye geç','Sonucu göster','Yeni görev'][n];
+ $('setup').hidden=n!==0;$('answer').hidden=![1,2].includes(n);$('summary').hidden=$('export').hidden=n!==3;
+}
+async function show(view){
+ ready=false;sha=view.sha256;pics.src=view.url;await pics.decode();
+ canvas.width=pics.naturalWidth;canvas.height=pics.naturalHeight;
+ $('size').textContent=canvas.width+' × '+canvas.height+' px';ready=true;draw()
+}
+canvas.onclick=e=>{
+ if(locked||!ready||phase===3)return;
+ const r=canvas.getBoundingClientRect(),pt={x:Math.floor((e.clientX-r.left)*canvas.width/r.width),y:Math.floor((e.clientY-r.top)*canvas.height/r.height)};
+ if(phase===0){if(points.length<150)points.push(pt)}else points=[pt];draw();update()
+};
+$('undo').onclick=()=>{points.pop();draw();update()};$('target').oninput=update;
+$('confidence').oninput=()=>{conf=+$('confidence').value;$('percent').textContent='%'+conf;update()};
+$('confidence').onclick=()=>$('confidence').oninput();
+function demo(route,b){
+ if(route==='capture'){localHits=[];return {pair:'demo',view:images.original}}
+ if(route==='reference'){
+  polygon=new Path2D();b.points.forEach(p=>polygon.lineTo(p.x,p.y));polygon.closePath();
+  if(!b.points.some(p=>b.points.some(q=>(p.x-b.points[0].x)*(q.y-b.points[0].y)!==(q.x-b.points[0].x)*(p.y-b.points[0].y))))throw Error('Alan oluşturacak şekilde noktalar ekle.');
+  localOrder=Math.random()<.5?['original','blurred']:['blurred','original'];return {view:images[localOrder[0]]}
+ }
+ const hit=ctx.isPointInPath(polygon,b.x,b.y);
+ localHits.push({...b,condition:localOrder[b.step],correct:hit,brier:(b.confidence/100-Number(hit))**2});
+ if(b.step===0)return {view:images[localOrder[1]]};
+ return {source:'synthetic',mode:'offline',validated_diagnosis:false,cases:localHits,hits:Object.fromEntries(localHits.map(h=>[h.condition,h.correct])),d8:{aggregate:{mean_brier_score:(localHits[0].brier+localHits[1].brier)/2}}}
+}
+async function ask(route,b){
+ if(offline)return demo(route,b);
+ const res=await fetch('/ofm/'+route,{method:'POST',headers:{'Content-Type':'application/json','X-OFM':'1'},body:JSON.stringify(b)});
+ if(!res.ok)throw Error((await res.json()).detail||'Bağlantı hatası');return res.json()
+}
+async function begin(){
+ stage(0);ready=false;ctx.clearRect(0,0,canvas.width,canvas.height);
+ $('target').value=mode==='ofm'?'':'Ortadaki büyük ovalin içini işaretle.';
+ const s=await ask('capture',{});pair=s.pair;await show(s.view);
+ if(s.blocked){stage(3);$('heading').textContent='Yeni kare gerekiyor';$('help').textContent=s.feedback;$('summary').hidden=$('export').hidden=true;$('go').textContent='Yeniden çek'}
+}
+async function run(f){
+ locked=true;$('note').textContent='';update();
+ try{await f()}catch(e){$('note').textContent=e.message;if(!ready){$('go').textContent='Tekrar dene';phase=3;ready=true}}
+ finally{locked=false;update()}
+}
+$('go').onclick=()=>run(async()=>{
+ if(phase===3)return begin();
+ const b={pair,image:sha};
+ if(phase===0){task=$('target').value.trim();const r=await ask('reference',{...b,points,task});stage(1);await show(r.view);return}
+ const r=await ask('answer',{...b,...points[0],step:phase-1,confidence:conf});
+ if(phase===1){stage(2);await show(r.view);return}
+ saved=r;stage(3);const {original:a,blurred:d}=r.hits;
+ const status=x=>x?'hedef içinde':'hedef dışında';
+ $('summary').textContent='Özgün kare · '+status(a)+'\nBulanık kare · '+status(d)+'\nOrtalama Brier skoru · '+r.d8.aggregate.mean_brier_score.toFixed(3).replace('.',',');
+ $('help').textContent=a&&d?'İki işaretin de hedef içinde.':a?'Bulanık karede hedefi kaçırdın. Sınırları yeniden karşılaştır.':d?'Yalnız bulanık karede hedefi buldun. İki seçimini tekrar incele.':'İki işaret de hedef dışında. Hedefin sınırlarını yeniden incele.';
+ $('summary').textContent+='\n\nSkor sıfıra yaklaştıkça bu iki yanıtta güven ile doğruluk daha iyi örtüşür.'
+});
+$('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(saved,null,2)],{type:'application/json'}));a.download='CAMIID_'+saved.source+'_'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)};
+run(begin)
+</script></html>

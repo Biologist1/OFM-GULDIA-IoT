@@ -50,7 +50,7 @@ svg{flex-shrink:0}#target{width:100%;padding:12px;border:1px solid #bdc5c3;borde
 <div id="bar" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
 <h1 id="heading">Görüntü açılıyor</h1><p id="help"></p>
 <div id="setup" hidden><div class="controls row"><span id="count"></span><nav><button id="undo">↶ Geri al</button><button id="clear">Temizle</button></nav></div>
-<label for="target" class="k">Öğrenciye soru</label><textarea id="target" rows="2" maxlength="145"></textarea></div>
+<div id="warning" style="color:#ac3213" role="alert"></div><button type="button" id="preset" style="color:#116059;margin-bottom:12px;text-decoration:underline">Hazır hedefi kullan</button><br><label for="target" class="k">Öğrenciye soru</label><textarea id="target" rows="2" maxlength="145"></textarea></div>
 <div id="answer" hidden><div class="row"><label for="confidence">Ne kadar eminsin?</label><b id="percent">—</b></div><input type="range" min="0" max="100" id="confidence"><div class="row"><small>%0</small><small>%100</small></div></div>
 <div id="summary" hidden></div><div id="note" role="alert"></div>
 <button id="go" class="primary" disabled>Başla</button><button id="export" hidden>Kaydı indir · JSON</button>
@@ -132,9 +132,37 @@ function draw(){
  if(edge.length>2){ctx.closePath();ctx.fill()}ctx.stroke()}
  for(const p of points){ctx.beginPath();ctx.arc(p.x,p.y,k*(phase===0?4:7),0,7);ctx.fillStyle='#ff512b';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2*k;ctx.stroke()}
 }
+function simple(p){
+ const n=p.length;
+ if(n<3||new Set(p.map(q=>q.x+','+q.y)).size!==n)return false;
+ const turn=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+ function between(a,b,c){return (c.x-a.x)*(c.x-b.x)+(c.y-a.y)*(c.y-b.y)<=0}
+ for(let i=0;i<n;i++){
+  const a=p[i],b=p[(i+1)%n],e=p[(i+2)%n];
+  if(!turn(a,b,e)&&!between(a,e,b))return false;
+  for(let j=i+2;j<n;j++){
+   if(!i&&j===n-1)continue;
+   const c=p[j],d=p[(j+1)%n],u=turn(a,b,c),v=turn(a,b,d),w=turn(c,d,a),z=turn(c,d,b);
+   if((u*v<0&&w*z<0)||(!u&&between(a,b,c))||(!v&&between(a,b,d))||(!w&&between(c,d,a))||(!z&&between(c,d,b)))return false
+  }
+ }
+ return true
+}
+function preset(){
+ const oval=$('specimen').value==='oval';
+ return Array.from({length:32},(_,i)=>{
+ let t=i*Math.PI/16, u=Math.cos(t),v=Math.sin(t),x=330*u,y=91*(Math.sign(v)*Math.pow(Math.abs(v),2.48)+.065*v);
+ return oval?{x:Math.round(300+69*u),y:Math.round(200+45*v)}:{x:Math.round(602+x*Math.cos(.48)+y*Math.sin(.48)),y:Math.round(400-x*Math.sin(.48)+y*Math.cos(.48))}
+ })
+}
+$('preset').hidden=!offline;
+$('preset').onclick=()=>{if(offline&&!locked&&phase===0){points=preset();draw();update()}};
 function update(){
+ const invalid=phase===0&&points.length>=3&&!simple(points);
+ $('warning').textContent=invalid?'Çizgiler kesişiyor veya üst üste biniyor. Geri alıp sınır boyunca sırayla ilerle.':'';
+ $('preset').disabled=locked||!ready;
  $('count').textContent=points.length+' nokta';
- $('go').disabled=locked||!ready||(phase===0?(points.length<3||!$('target').value.trim()):phase<3?(!points.length||conf===null):false);
+ $('go').disabled=invalid||locked||!ready||(phase===0?(points.length<3||!$('target').value.trim()):phase<3?(!points.length||conf===null):false);
  $('clear').disabled=$('undo').disabled=locked||!points.length;
 }
 function stage(n){
@@ -196,7 +224,7 @@ async function run(f){
 $('go').onclick=()=>run(async()=>{
  if(phase===3)return begin();
  const b={pair,image:sha};
- if(phase===0){task=$('target').value.trim();const r=await ask('reference',{...b,points,task});outline=points.slice();stage(1);await show(r.view);return}
+ if(phase===0){if(!simple(points))throw Error('Hedef sınırını düzelt.');task=$('target').value.trim();const r=await ask('reference',{...b,points,task});outline=points.slice();stage(1);await show(r.view);return}
  const r=await ask('answer',{...b,...points[0],step:phase-1,confidence:conf});
  if(phase===1){stage(2);await show(r.view);return}
 
@@ -250,7 +278,7 @@ $('file').onchange=async e=>{
  }
  const ref=r.reference??[];if(!Array.isArray(ref)||ref.length>150||!ref.every(valid))bad();
  r.d8={aggregate:{mean_brier_score:sum/2}};
- outline=ref;images=item;$('specimen').value=name;await results(r)
+ if(ref.length&&!simple(ref))throw Error('Bu kayıttaki hedef sınırı kendini kesiyor. Yeni görev başlatıp hedefi yeniden çiz.');outline=ref;images=item;$('specimen').value=name;await results(r)
  })
 };
 $('export').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(saved,null,2)],{type:'application/json'}));a.download='CAMIID_'+saved.source+'_'+Date.now()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)};
